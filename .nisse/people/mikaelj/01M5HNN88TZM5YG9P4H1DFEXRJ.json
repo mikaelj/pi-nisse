@@ -1,0 +1,34 @@
+{
+  "author": "mikaelj",
+  "category": "trust-boundary-validation",
+  "created_at": "2026-10-22T11:24:06.298Z",
+  "finding_id": "01M5HMW1KRGH8K85FZKG96FEV0",
+  "id": "01M5HNN88TZM5YG9P4H1DFEXRJ",
+  "impact_class": "security",
+  "kind": "observation",
+  "languages": [
+    "rust",
+    "typescript"
+  ],
+  "observation_type": "review_outcome",
+  "outcome": "fixed",
+  "paths": [
+    "src/jury/host.rs",
+    "tests/integration/pi_host.rs",
+    "runtime/pi-host/src/capabilities.test.ts"
+  ],
+  "review_id": "01M5HMHQ7XA8NGWBZEJKPMKEQD",
+  "reviewer_id": "security",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "2f834dcaa36da02dfa95ca0699bfb9a3aa045d56",
+    "base_tree": "dfcbdf3e47e8d50e463a405b80fb05ab5356770f",
+    "head_commit": "a8c5ef0e8cf4e88ce6d0bd50f1c8777ab7a1a25d",
+    "head_tree": "f065ef84ff74aaf5efed202bc472de1a1f95085d",
+    "mode": "commit"
+  },
+  "tags": [
+    "security",
+    "trust-boundary-validation"
+  ]
+}

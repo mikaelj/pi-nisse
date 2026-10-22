@@ -1,0 +1,32 @@
+{
+  "author": "mikaelj",
+  "category": "cross-context messaging",
+  "created_at": "2026-10-22T11:24:06.296Z",
+  "finding_id": "01M5HMW1KRKP2E5Y816AFGXQVN",
+  "id": "01M5HNN88R74S3XZZ8VRJ9ZQA8",
+  "impact_class": "correctness",
+  "kind": "observation",
+  "languages": [
+    "typescript"
+  ],
+  "observation_type": "review_outcome",
+  "outcome": "fixed",
+  "paths": [
+    "runtime/pi-host/src/tools.ts",
+    "runtime/pi-host/src/session.ts"
+  ],
+  "review_id": "01M5HMHQ7XA8NGWBZEJKPMKEQD",
+  "reviewer_id": "concurrency",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "2f834dcaa36da02dfa95ca0699bfb9a3aa045d56",
+    "base_tree": "dfcbdf3e47e8d50e463a405b80fb05ab5356770f",
+    "head_commit": "a8c5ef0e8cf4e88ce6d0bd50f1c8777ab7a1a25d",
+    "head_tree": "f065ef84ff74aaf5efed202bc472de1a1f95085d",
+    "mode": "commit"
+  },
+  "tags": [
+    "correctness",
+    "cross-context messaging"
+  ]
+}

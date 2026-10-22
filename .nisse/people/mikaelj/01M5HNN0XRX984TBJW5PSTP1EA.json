@@ -1,0 +1,31 @@
+{
+  "author": "mikaelj",
+  "category": "test-coupling-to-fake",
+  "created_at": "2026-10-22T11:23:58.776Z",
+  "finding_id": "01M5HNH4G1ZQNMX9J68Y7MB7H5",
+  "id": "01M5HNN0XRX984TBJW5PSTP1EA",
+  "impact_class": "maintainability",
+  "kind": "observation",
+  "languages": [
+    "rust"
+  ],
+  "observation_type": "review_outcome",
+  "outcome": "accepted",
+  "paths": [
+    "tests/integration/pi_host.rs"
+  ],
+  "review_id": "01M5HN6Q4RF15WRQMC4RD23C46",
+  "reviewer_id": "testing",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "a8c5ef0e8cf4e88ce6d0bd50f1c8777ab7a1a25d",
+    "base_tree": "f065ef84ff74aaf5efed202bc472de1a1f95085d",
+    "head_commit": "4f6a18680719dfbeb25bea75c9e0c456d077260c",
+    "head_tree": "e597bc931d7cafd8867ed51cb97db55d671d84b4",
+    "mode": "commit"
+  },
+  "tags": [
+    "maintainability",
+    "test-coupling-to-fake"
+  ]
+}
