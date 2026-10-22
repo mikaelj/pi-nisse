@@ -1,0 +1,29 @@
+{
+  "author": "mikaelj",
+  "category": "silent empty request_id fallback",
+  "created_at": "2026-10-22T09:57:31.526Z",
+  "finding_id": "01M5HGHDG54GV3AR3BG1D66BMS",
+  "id": "01M5HGPQ87P1Y08C3N8DASCJAT",
+  "impact_class": "maintainability",
+  "kind": "observation",
+  "languages": [],
+  "observation_type": "review_outcome",
+  "outcome": "fixed",
+  "paths": [
+    "plan"
+  ],
+  "review_id": "01M5HGA2G1CDB6W4JRYX85AJKY",
+  "reviewer_id": "dynamic-domain-expert",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "2f834dcaa36da02dfa95ca0699bfb9a3aa045d56",
+    "base_tree": "dfcbdf3e47e8d50e463a405b80fb05ab5356770f",
+    "head_commit": null,
+    "head_tree": null,
+    "mode": "working"
+  },
+  "tags": [
+    "maintainability",
+    "silent empty request_id fallback"
+  ]
+}

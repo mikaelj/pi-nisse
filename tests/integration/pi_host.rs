@@ -20,7 +20,7 @@ use nisse::domain::reviewer::{ReviewerCapability, ReviewerExecutionSpec};
 use nisse::jury::host::{HostError, HostProcess, PiHostLaunch};
 use nisse::jury::protocol::{
     FactVerificationPayload, HostConfigPayload, HostEvent, HostRuntime, ModelCapabilitiesPayload,
-    StartReviewPayload, ToolResponsePayload,
+    StartInvestigationPayload, StartReviewPayload, ToolResponsePayload,
 };
 
 fn host_script() -> PathBuf {
@@ -927,5 +927,55 @@ fn wait_model_capabilities_without_a_sent_config_is_a_typed_error() {
         matches!(err, HostError::UnexpectedHostMessage { .. }),
         "expected a typed ordering error, got {err:?}"
     );
+    host.shutdown(Duration::from_secs(10)).expect("clean exit");
+}
+
+#[test]
+fn investigation_tool_requests_are_answered_with_the_request_id() {
+    // Mirrors `tool_request_and_response_are_correlated` for the
+    // investigation driver: the outgoing `tool_response` must echo the
+    // `tool_request` envelope id (the host's ToolBridge rejects empty
+    // request ids), or the investigation fails with
+    // `host_error{internal}`.
+    let mut host = HostProcess::spawn(&fake_launch(None, &[])).expect("spawn failed");
+    host.wait_ready(READY_TIMEOUT).expect("host_ready expected");
+
+    let payload = StartInvestigationPayload {
+        review_id: "inv-correlate".to_string(),
+        task: "Investigate the queue behavior.".to_string(),
+        result: "The investigation concluded the queue is bounded.".to_string(),
+        reviewers: vec![spec("quality", true)],
+    };
+    host.start_investigation(&payload)
+        .expect("start_investigation failed");
+
+    let mut answered = Vec::new();
+    let outcomes = host
+        .complete_investigation(
+            "inv-correlate",
+            &["quality".to_string()],
+            &mut |request| {
+                answered.push((request.tool, request.arguments.clone()));
+                ToolResponsePayload::success("ignored", bundle_with_entries(2))
+            },
+            REVIEW_TIMEOUT,
+        )
+        .expect("investigation should complete with tool traffic");
+
+    assert_eq!(answered.len(), 1, "exactly one tool request expected");
+    assert_eq!(answered[0].0, ReviewerCapability::ProjectLookup);
+
+    assert_eq!(outcomes.len(), 1);
+    match &outcomes[0].1 {
+        nisse::jury::host::InvestigationReviewerOutcome::Completed(report) => {
+            assert_eq!(report.reviewer_id, "quality");
+            assert!(
+                report.summary.contains("tools=1"),
+                "summary must reflect tool use: {}",
+                report.summary
+            );
+        }
+        other => panic!("expected completion, got {other:?}"),
+    }
     host.shutdown(Duration::from_secs(10)).expect("clean exit");
 }

@@ -1,0 +1,27 @@
+{
+  "author": "mikaelj",
+  "category": "test_maintenance",
+  "created_at": "2026-10-22T09:57:23.293Z",
+  "finding_id": "01M5HGHDG5J6X06526XJQH2DA5",
+  "id": "01M5HGPF6XTADAZCRMW58G5B4P",
+  "impact_class": "maintainability",
+  "kind": "observation",
+  "languages": [],
+  "observation_type": "review_outcome",
+  "outcome": "fixed",
+  "paths": [],
+  "review_id": "01M5HGA2G1CDB6W4JRYX85AJKY",
+  "reviewer_id": "quality",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "2f834dcaa36da02dfa95ca0699bfb9a3aa045d56",
+    "base_tree": "dfcbdf3e47e8d50e463a405b80fb05ab5356770f",
+    "head_commit": null,
+    "head_tree": null,
+    "mode": "working"
+  },
+  "tags": [
+    "maintainability",
+    "test_maintenance"
+  ]
+}

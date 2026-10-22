@@ -292,3 +292,79 @@ test("start_review flows while capability resolution is in flight (no serializat
     child.kill();
   }
 });
+
+test("start_investigation exchanges a tool_request and completes alongside capabilities", async () => {
+  const child = spawnHost("fake", {});
+  try {
+    // One persistent collector: parsed replies accumulate; the test
+    // awaits predicates over them (multiple data listeners would race
+    // over the same stdout buffer).
+    const replies: Reply[] = [];
+    const waiter = new Promise<Reply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const seen = replies.map((reply) => reply.type).join(",");
+        reject(new Error(`investigation never completed; saw [${seen}]`));
+      }, 15_000);
+      let buffer = "";
+      child.stdout!.setEncoding("utf8");
+      child.stdout!.on("data", (chunk: string) => {
+        buffer += chunk;
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (line.trim().length > 0) {
+            const message = JSON.parse(line) as Reply;
+            replies.push(message);
+            if (message.type === "investigation_reviewer_completed") {
+              clearTimeout(timer);
+              resolve(message);
+            }
+          }
+          newline = buffer.indexOf("\n");
+        }
+      });
+    });
+
+    child.stdin!.write(
+      '{"protocol_version":2,"id":"cfg-8","type":"host_config","models":{"standard":{"model":"zai/glm-5.3"}}}\n',
+    );
+    child.stdin!.write(
+      '{"protocol_version":2,"id":"inv-1","type":"start_investigation","review_id":"01INV","task":"Investigate the queue.","result":"The queue is bounded.","reviewers":[{"reviewer_id":"claim-skeptic","specialization":"claims","instructions":"attempt falsification","checklist":["check claims"],"model_profile":"standard","thinking_level":"medium","initial_context":[],"allowed_capabilities":["project_lookup"],"max_lookup_calls":4,"max_returned_context_bytes":65536,"timeout_ms":30000}]}\n',
+    );
+
+    // The fake investigation session issues exactly one lookup when the
+    // spec grants project_lookup.
+    let toolRequest: Reply | undefined;
+    while (toolRequest === undefined) {
+      toolRequest = replies.find((reply) => reply.type === "tool_request");
+      if (toolRequest === undefined) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+
+    // Answer it echoing the envelope id (the ToolBridge correlation
+    // contract). An error response exercises the same id stamping as a
+    // successful bundle would.
+    child.stdin!.write(
+      `${JSON.stringify({
+        protocol_version: 2,
+        id: "resp-inv",
+        type: "tool_response",
+        request_id: toolRequest.id,
+        ok: false,
+        error: { code: "tool_failed", message: "no context for the probe" },
+      })}\n`,
+    );
+
+    const completed = await waiter;
+    assert.equal(completed.type, "investigation_reviewer_completed");
+    assert.ok(
+      replies.some((reply) => reply.type === "model_capabilities"),
+      "capabilities reply flows alongside the session",
+    );
+  } finally {
+    child.kill();
+  }
+});
+

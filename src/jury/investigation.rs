@@ -607,6 +607,8 @@ pub fn run_investigation_review(
     let mut tool_server =
         ReviewerToolServer::new(review_id.clone(), &specs, retriever, tool_reader);
     let mut serve =
+        // `complete_investigation` stamps the authoritative request id
+        // (the empty placeholder never reaches the host).
         |request: &ToolRequestPayload| -> ToolResponsePayload { tool_server.handle("", request) };
     let outcomes = execute_investigation(
         &mut host,

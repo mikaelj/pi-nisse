@@ -949,9 +949,29 @@ export class FakeInvestigationReviewerSession {
     const resultExcerpt = firstWords(this.result, 12);
     const isCoverage = this.spec.reviewer_id === "coverage-auditor";
 
+    // Tool use: exactly one bounded lookup when the spec grants it
+    // (mirrors `FakeReviewerSession`), so the investigation
+    // tool-request/response exchange is exercised end to end.
+    let toolsUsed = 0;
+    if (
+      this.spec.allowed_capabilities.includes("project_lookup") &&
+      this.spec.max_lookup_calls >= 1
+    ) {
+      toolsUsed = 1;
+      const timeoutMs = Math.min(this.spec.timeout_ms, 10_000);
+      await context.tools.call(
+        context.reviewId,
+        this.spec.reviewer_id,
+        "project_lookup",
+        { query: "nisse fake investigation probe" },
+        timeoutMs,
+      );
+    }
+
     const report = isCoverage
       ? {
-          summary: `coverage: ${this.spec.reviewer_id} compared the result against the task`,
+          summary: `coverage: ${this.spec.reviewer_id} compared the result against the task` +
+            ` (tools=${toolsUsed})`,
           claim_assessments: [],
           coverage_gaps: [
             {
@@ -970,7 +990,8 @@ export class FakeInvestigationReviewerSession {
           candidate_project_facts: [],
         }
       : {
-          summary: `claims: ${this.spec.reviewer_id} attempted falsification of the result claims`,
+          summary: `claims: ${this.spec.reviewer_id} attempted falsification of the result claims` +
+            ` (tools=${toolsUsed})`,
           claim_assessments: [
             {
               claim: `the result concludes ${resultExcerpt}`,

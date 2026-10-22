@@ -1072,9 +1072,26 @@ impl HostProcess {
                         ),
                     })?;
                 }
-                HostEvent::ToolRequest { payload, .. } => {
+                HostEvent::ToolRequest { id, payload } => {
+                    if payload.review_id != review_id {
+                        return Err(HostError::UnexpectedHostMessage {
+                            reason: format!(
+                                "tool_request for investigation `{}` while driving `{review_id}`",
+                                payload.review_id
+                            ),
+                        });
+                    }
                     let response = tool_handler(&payload);
-                    self.send_tool_response(&response)?;
+                    // The `tool_request` envelope id is the
+                    // `request_id` the host's ToolBridge matches
+                    // `tool_response` payloads against; stamp it over
+                    // the handler's placeholder (mirrors
+                    // `complete_review`).
+                    let payload = ToolResponsePayload {
+                        request_id: id,
+                        ..response
+                    };
+                    self.send_tool_response(&payload)?;
                 }
                 HostEvent::HostError(error) => {
                     return Err(HostError::UnexpectedHostMessage {

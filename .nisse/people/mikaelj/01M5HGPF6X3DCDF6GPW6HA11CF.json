@@ -1,0 +1,27 @@
+{
+  "author": "mikaelj",
+  "category": "assumption",
+  "created_at": "2026-10-22T09:57:23.293Z",
+  "finding_id": "01M5HGHDG50K555ZFDZVP21FT9",
+  "id": "01M5HGPF6X3DCDF6GPW6HA11CF",
+  "impact_class": "test_gap",
+  "kind": "observation",
+  "languages": [],
+  "observation_type": "review_outcome",
+  "outcome": "fixed",
+  "paths": [],
+  "review_id": "01M5HGA2G1CDB6W4JRYX85AJKY",
+  "reviewer_id": "quality",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "2f834dcaa36da02dfa95ca0699bfb9a3aa045d56",
+    "base_tree": "dfcbdf3e47e8d50e463a405b80fb05ab5356770f",
+    "head_commit": null,
+    "head_tree": null,
+    "mode": "working"
+  },
+  "tags": [
+    "test_gap",
+    "assumption"
+  ]
+}
