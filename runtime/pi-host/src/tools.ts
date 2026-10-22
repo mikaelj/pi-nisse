@@ -98,7 +98,8 @@ export class ToolBridge {
       // drivers; degrade conservatively instead of surfacing a
       // protocol-level host error for it.
       process.stderr.write(
-        `nisse-pi-host: tool_response for unknown request \`${requestIdRaw}\` ignored (lookup already timed out)\n`,
+        `nisse-pi-host: tool_response for request \`${requestIdRaw}\` ignored: ` +
+          `no pending call (timed out, cancelled, or unknown id)\n`,
       );
       return;
     }

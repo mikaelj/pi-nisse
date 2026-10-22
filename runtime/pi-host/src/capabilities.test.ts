@@ -325,6 +325,9 @@ test("start_investigation exchanges a tool_request and completes alongside capab
         }
       });
     });
+    // Attach immediately: keeps the 15s rejection timer from surfacing
+    // as an unhandled rejection when any earlier assertion fails first.
+    waiter.catch(() => {});
 
     child.stdin!.write(
       '{"protocol_version":2,"id":"cfg-8","type":"host_config","models":{"standard":{"model":"zai/glm-5.3"}}}\n',
@@ -362,9 +365,6 @@ test("start_investigation exchanges a tool_request and completes alongside capab
       })}\n`,
     );
 
-    // A no-op catch keeps the 15s rejection timer from surfacing as an
-    // unhandled rejection if an earlier assertion fails first.
-    waiter.catch(() => {});
     const completed = await waiter;
     assert.equal(completed.type, "investigation_reviewer_completed");
     assert.ok(
