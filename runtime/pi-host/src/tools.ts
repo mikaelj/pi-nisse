@@ -93,7 +93,14 @@ export class ToolBridge {
     }
     const pending = this.pending.get(requestIdRaw);
     if (pending === undefined) {
-      throw new Error(`tool_response references unknown request \`${requestIdRaw}\``);
+      // A response whose lookup already timed out (the pending entry is
+      // deleted when the timeout resolves it) is expected under slow
+      // drivers; degrade conservatively instead of surfacing a
+      // protocol-level host error for it.
+      process.stderr.write(
+        `nisse-pi-host: tool_response for unknown request \`${requestIdRaw}\` ignored (lookup already timed out)\n`,
+      );
+      return;
     }
     this.pending.delete(requestIdRaw);
     if (pending.timer !== undefined) {

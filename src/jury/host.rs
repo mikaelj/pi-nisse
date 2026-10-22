@@ -654,6 +654,11 @@ impl HostProcess {
                     })?;
                 }
                 HostEvent::ToolRequest { id, payload } => {
+                    if id.is_empty() {
+                        return Err(HostError::UnexpectedHostMessage {
+                            reason: "tool_request with an empty envelope id".to_string(),
+                        });
+                    }
                     if payload.review_id != review_id {
                         return Err(HostError::UnexpectedHostMessage {
                             reason: format!(
@@ -1073,6 +1078,11 @@ impl HostProcess {
                     })?;
                 }
                 HostEvent::ToolRequest { id, payload } => {
+                    if id.is_empty() {
+                        return Err(HostError::UnexpectedHostMessage {
+                            reason: "tool_request with an empty envelope id".to_string(),
+                        });
+                    }
                     if payload.review_id != review_id {
                         return Err(HostError::UnexpectedHostMessage {
                             reason: format!(

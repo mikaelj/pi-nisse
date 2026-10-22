@@ -1,0 +1,31 @@
+{
+  "author": "mikaelj",
+  "created_at": "2026-10-22T11:11:23.573Z",
+  "evidence": [
+    {
+      "content_key": "git:d1855d5b255ea09827d5ede259fed53493e78b3b",
+      "excerpt": "ToolRequest { Envelope id of the request; tool_response must echo it as request_id. id: String, The request payload. payload: ToolRequestPayload, }",
+      "kind": "source",
+      "line_end": 420,
+      "line_start": 408,
+      "path": "src/jury/protocol.rs",
+      "plan_section": null,
+      "record_id": null,
+      "symbol": "HostEvent"
+    }
+  ],
+  "id": "01M5HMXZDNY6SDH0MJR5T6Q9D2",
+  "kind": "fact",
+  "schema_version": 1,
+  "source_record_ids": [],
+  "source_review_id": "01M5HMHQ7XA8NGWBZEJKPMKEQD",
+  "state": "supported",
+  "subject": "protocol ToolRequest id contract",
+  "supersedes": [],
+  "tags": [
+    "jury",
+    "protocol",
+    "tool-correlation"
+  ],
+  "text": "HostEvent::ToolRequest carries an envelope id String alongside the payload, and the protocol documents that the answering tool_response must echo that id as request_id"
+}

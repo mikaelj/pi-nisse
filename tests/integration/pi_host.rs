@@ -970,6 +970,8 @@ fn investigation_tool_requests_are_answered_with_the_request_id() {
         nisse::jury::host::InvestigationReviewerOutcome::Completed(report) => {
             assert_eq!(report.reviewer_id, "quality");
             assert!(
+                // Deliberate coupling to the TS fake: the marker proves
+                // the fake really performed the lookup.
                 report.summary.contains("tools=1"),
                 "summary must reflect tool use: {}",
                 report.summary

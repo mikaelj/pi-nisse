@@ -335,10 +335,15 @@ test("start_investigation exchanges a tool_request and completes alongside capab
 
     // The fake investigation session issues exactly one lookup when the
     // spec grants project_lookup.
+    const deadline = Date.now() + 15_000;
     let toolRequest: Reply | undefined;
     while (toolRequest === undefined) {
       toolRequest = replies.find((reply) => reply.type === "tool_request");
       if (toolRequest === undefined) {
+        if (Date.now() > deadline) {
+          const seen = replies.map((reply) => reply.type).join(",");
+          assert.fail(`no tool_request arrived; saw [${seen}]`);
+        }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
     }
@@ -357,6 +362,9 @@ test("start_investigation exchanges a tool_request and completes alongside capab
       })}\n`,
     );
 
+    // A no-op catch keeps the 15s rejection timer from surfacing as an
+    // unhandled rejection if an earlier assertion fails first.
+    waiter.catch(() => {});
     const completed = await waiter;
     assert.equal(completed.type, "investigation_reviewer_completed");
     assert.ok(
