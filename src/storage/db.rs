@@ -20,7 +20,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use thiserror::Error;
 
 use super::schema::{DbKind, Migration, supported_version};
@@ -129,11 +129,31 @@ fn apply_pragmas(conn: &Connection, path: &Path) -> Result<(), StorageError> {
         .map_err(|err| open_error(path, err))?;
     conn.pragma_update(None, "foreign_keys", true)
         .map_err(|err| open_error(path, err))?;
-    conn.pragma_update(None, "journal_mode", "WAL")
-        .map_err(|err| open_error(path, err))?;
+    enable_wal(conn).map_err(|err| open_error(path, err))?;
     conn.pragma_update(None, "synchronous", "NORMAL")
         .map_err(|err| open_error(path, err))?;
     Ok(())
+}
+
+/// Switch the database to WAL journaling.
+///
+/// SQLite does not run the busy handler for this switch when two
+/// connections attempt it on a new database at once; one of them gets
+/// `SQLITE_BUSY` immediately. Retry within the ordinary busy budget. On a
+/// database already in WAL mode the first attempt succeeds.
+fn enable_wal(conn: &Connection) -> rusqlite::Result<()> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(BUSY_TIMEOUT_MS);
+    loop {
+        match conn.pragma_update(None, "journal_mode", "WAL") {
+            Err(err)
+                if err.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Prove the file is a readable SQLite database.
@@ -171,12 +191,20 @@ fn migrate(conn: &mut Connection, path: &Path, kind: DbKind) -> Result<(), Stora
 }
 
 /// Apply one migration transactionally.
+///
+/// The write lock is taken before the version is checked again: another
+/// process may have applied the migration since [`migrate`] read it.
 fn apply_migration(
     conn: &mut Connection,
     path: &Path,
     migration: &Migration,
 ) -> Result<(), StorageError> {
-    let tx = conn.transaction().map_err(|err| from_rusqlite(path, err))?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|err| from_rusqlite(path, err))?;
+    if read_user_version(&tx, path)? >= migration.version {
+        return Ok(());
+    }
     tx.execute_batch(migration.sql)
         .map_err(|err| from_rusqlite(path, err))?;
     tx.pragma_update(None, "user_version", i64::from(migration.version))
@@ -828,5 +856,89 @@ mod tests {
         assert_eq!(reviews, vec!["held".to_string(), "waited".to_string()]);
         drop(check);
         drop(dir);
+    }
+
+    #[test]
+    fn concurrent_first_opens_migrate_once() {
+        // Four processes that open the same missing file at the same time
+        // (models of four worktrees refreshing at once): every open
+        // succeeds — nobody repeats a migration another process applied
+        // since it read the schema version — and the schema is current.
+        for _round in 0..20 {
+            let (_dir, path) = temp_path("concurrent-first", "cache.sqlite");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+            let mut openers = Vec::new();
+            for _ in 0..4 {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                openers.push(std::thread::spawn(move || {
+                    barrier.wait();
+                    open_or_recover(&path, DbKind::Shared)
+                }));
+            }
+            for opener in openers {
+                let opened = opener
+                    .join()
+                    .expect("opener thread panicked")
+                    .expect("concurrent first open must succeed");
+                assert!(!opened.recovered);
+                assert_eq!(
+                    read_user_version(&opened.conn, &path).unwrap(),
+                    supported_version(DbKind::Shared)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn enable_wal_retries_when_the_switch_to_wal_does_not_wait() {
+        // SQLite returns SQLITE_BUSY for the switch to WAL without running
+        // the busy handler (concurrent first opens of one new database), so
+        // the timeout `apply_pragmas` installs cannot be relied on. The
+        // immediate refusal is modelled here by connections without any
+        // busy handler (rusqlite installs a 5 s timeout by default) while
+        // another connection holds the database.
+        let (_dir, path) = temp_path("wal-retry", "cache.sqlite");
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let probe = Connection::open(&path).unwrap();
+        probe.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let started = std::time::Instant::now();
+        let err = probe
+            .pragma_update(None, "journal_mode", "WAL")
+            .expect_err("the held database must refuse the switch");
+        assert_eq!(
+            err.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(100),
+            "nothing waited: {:?}",
+            started.elapsed()
+        );
+
+        // The holder lets go within the busy budget: `enable_wal` retries
+        // instead of failing, and the database ends up in WAL mode.
+        let waiter = Connection::open(&path).unwrap();
+        waiter.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            holder.execute_batch("COMMIT").unwrap();
+        });
+        let started = std::time::Instant::now();
+        enable_wal(&waiter).expect("the retry must succeed once the lock is released");
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(100),
+            "the switch had to wait for the holder: {:?}",
+            started.elapsed()
+        );
+        releaser.join().unwrap();
+        let mode: String = waiter
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+
+        // On a database already in WAL mode the first attempt succeeds.
+        enable_wal(&waiter).unwrap();
     }
 }

@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::artifact::{PARSER_VERSION, ParsedArtifact};
 use super::content::{ContentKey, git_blob_oid, working_tree_key};
@@ -151,7 +151,7 @@ pub fn refresh_index(
                                 current: &mut Vec<IndexPath>,
                                 new_artifacts: &mut Vec<NewArtifact>|
      -> Result<(), IndexError> {
-        if artifact_exists(&shared.conn, &paths.shared, &key, language)?
+        if artifact_exists(&shared.conn, &paths.shared, &key.as_str(), language)?
             || known_keys.contains(&key.as_str())
         {
             let byte_len = bytes.len() as i64;
@@ -253,7 +253,7 @@ pub fn refresh_index(
                 };
                 stats.files_seen += 1;
                 let key = ContentKey::Git(oid.clone());
-                if artifact_exists(&shared.conn, &paths.shared, &key, language)?
+                if artifact_exists(&shared.conn, &paths.shared, &key.as_str(), language)?
                     || known_keys.contains(&key.as_str())
                 {
                     let byte_len = recorded_byte_len(&shared.conn, &paths.shared, &key)?;
@@ -374,18 +374,18 @@ fn load_manifest(
     Ok(manifest)
 }
 
-/// Whether the shared cache holds the artifact for `(key, language,
+/// Whether the shared cache holds the artifact for `(content_key, language,
 /// parser_version)`.
 fn artifact_exists(
     conn: &Connection,
     db_path: &Path,
-    key: &ContentKey,
+    content_key: &str,
     language: Language,
 ) -> Result<bool, IndexError> {
     conn.query_row(
         "SELECT 1 FROM parsed_artifact \
          WHERE content_key = ?1 AND language = ?2 AND parser_version = ?3",
-        rusqlite::params![key.as_str(), language.label(), PARSER_VERSION],
+        rusqlite::params![content_key, language.label(), PARSER_VERSION],
         |_| Ok(()),
     )
     .map(|()| true)
@@ -423,8 +423,10 @@ fn recorded_byte_len(
 ///
 /// `parsed_artifact` inserts are plain (not `OR IGNORE`): an artifact row
 /// must not silently attach another parse's derived rows under a stale
-/// row ID. A conflict here means a concurrent process parsed the same
-/// content first, which fails loudly and is retried by the next refresh.
+/// row ID. A concurrent process (another worktree) may have persisted the
+/// same content since this refresh looked it up. The write lock is taken
+/// first, and content that exists by then is skipped with all its derived
+/// rows: equal keys mean equal content and an equal parse.
 fn persist_shared(
     conn: &Connection,
     db_path: &Path,
@@ -434,9 +436,13 @@ fn persist_shared(
         return Ok(());
     }
     let now = now_utc_rfc3339();
-    let tx = conn.unchecked_transaction().map_err(query_error(db_path))?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(query_error(db_path))?;
     for entry in artifacts {
         let artifact = &entry.artifact;
+        if artifact_exists(&tx, db_path, &artifact.content_key, artifact.language)? {
+            continue;
+        }
         tx.execute(
             "INSERT OR IGNORE INTO content_artifact (content_key, byte_len, created_at) \
              VALUES (?1, ?2, ?3)",
@@ -1433,6 +1439,72 @@ mod tests {
             query(&ctx, DbKind::Shared, "SELECT count(*) FROM parsed_artifact"),
             8
         );
+    }
+
+    #[test]
+    fn content_persisted_by_a_concurrent_refresh_is_reused() {
+        // Two connections (models of two worktrees) parsed the same new
+        // content and persist it at the same time: both succeed — the
+        // second finds the artifact under the write lock and skips it with
+        // its derived rows — and every table holds exactly one row.
+        let fixture = Fixture::repo("idx-concurrent-persist");
+        let source = "pub fn one() -> u8 {\n    1\n}\n";
+        write_file(&fixture.root, "src/a.rs", source);
+        commit_all(&fixture.root, "one");
+        let ctx = discover(&fixture);
+        let paths = StoragePaths::for_repo(&ctx);
+
+        let mut indexers = IndexerCache::new();
+        let extracted = indexers
+            .for_detected_path("src/a.rs", Language::Rust)
+            .unwrap()
+            .parse(source);
+        let artifact = ParsedArtifact::new("git:concurrent", Language::Rust, extracted);
+        // Both connections exist before the race; only the persisting is
+        // simultaneous.
+        let opened = [
+            open_or_recover(&paths.shared, DbKind::Shared).unwrap(),
+            open_or_recover(&paths.shared, DbKind::Shared).unwrap(),
+        ];
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let mut persisters = Vec::new();
+        for opened in opened {
+            let db_path = paths.shared.clone();
+            let artifact = artifact.clone();
+            let barrier = barrier.clone();
+            persisters.push(std::thread::spawn(move || {
+                let artifacts = [NewArtifact {
+                    path: "src/a.rs".to_string(),
+                    artifact,
+                    byte_len: 24,
+                }];
+                barrier.wait();
+                persist_shared(&opened.conn, &db_path, &artifacts)
+            }));
+        }
+        for persister in persisters {
+            persister
+                .join()
+                .expect("persister thread panicked")
+                .expect("both concurrent persists must succeed");
+        }
+
+        for table in [
+            "content_artifact",
+            "parsed_artifact",
+            "symbol",
+            "text_chunk_fts",
+        ] {
+            assert_eq!(
+                query(
+                    &ctx,
+                    DbKind::Shared,
+                    &format!("SELECT count(*) FROM {table}")
+                ),
+                1,
+                "{table}"
+            );
+        }
     }
 
     #[test]

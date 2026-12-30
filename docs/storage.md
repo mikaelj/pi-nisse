@@ -68,7 +68,7 @@ All subsystems open caches through one code path:
 - **Status** (`nisse cache status`): purely diagnostic. It never creates, migrates, or recovers a database. Corrupt or too-new caches are reported as problems (non-zero exit) with the suggestion to run `nisse cache clear`.
 - **Clear** (`nisse cache clear`): deletes both databases of the current worktree (including `-wal`/`-shm`/`-journal` sidecars) and recreates them empty at the current schema version. It works regardless of database content, because the old file is removed first.
 
-Concurrent short-lived Nisse processes coordinate through the SQLite busy timeout; the shared cache is the only database two worktrees open together.
+Concurrent short-lived Nisse processes coordinate through the SQLite busy timeout; the shared cache is the only database two worktrees open together. Schema creation and the persisting of parsed content take the write lock before they check the current state, so processes that start at the same time neither repeat a migration nor conflict on identical content.
 
 ## Source index refresh
 
