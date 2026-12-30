@@ -1,0 +1,31 @@
+{
+  "author": "mikaelj",
+  "category": "transaction-lifecycle",
+  "created_at": "2026-12-30T09:04:19.793Z",
+  "finding_id": "01MB32TGTS57FR6TYB80NV0NSV",
+  "id": "01MB332XAH3PRQPE5D8X1DXZ5Z",
+  "impact_class": "correctness",
+  "kind": "observation",
+  "languages": [
+    "rust"
+  ],
+  "observation_type": "review_outcome",
+  "outcome": "dismissed",
+  "paths": [
+    "src/index/refresh.rs"
+  ],
+  "review_id": "01MB32B4WX273H7497PJGV6AW2",
+  "reviewer_id": "quality",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "b5f24c472022b261d3d88595521966fcdf223cd7",
+    "base_tree": "e5d51c3bd3c7855cc008f81d205368e7ffd617dc",
+    "head_commit": null,
+    "head_tree": null,
+    "mode": "working"
+  },
+  "tags": [
+    "correctness",
+    "transaction-lifecycle"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "author": "mikaelj",
+  "category": "plan-consistency",
+  "created_at": "2026-12-30T09:04:19.793Z",
+  "finding_id": "01MB32TGTTQ4FFSVD15MQXGMBN",
+  "id": "01MB332XAHXVA3W74AMBT43B3Z",
+  "impact_class": "correctness",
+  "kind": "observation",
+  "languages": [],
+  "observation_type": "review_outcome",
+  "outcome": "dismissed",
+  "paths": [],
+  "review_id": "01MB32B4WX273H7497PJGV6AW2",
+  "reviewer_id": "quality",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "b5f24c472022b261d3d88595521966fcdf223cd7",
+    "base_tree": "e5d51c3bd3c7855cc008f81d205368e7ffd617dc",
+    "head_commit": null,
+    "head_tree": null,
+    "mode": "working"
+  },
+  "tags": [
+    "correctness",
+    "plan-consistency"
+  ]
+}

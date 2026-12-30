@@ -1,0 +1,31 @@
+{
+  "author": "mikaelj",
+  "created_at": "2026-12-30T09:00:48.355Z",
+  "evidence": [
+    {
+      "content_key": "git:68f5325c4a553631796c097189079cb53763d7e9",
+      "excerpt": "This is the only opener other subsystems may use for real work. The returned connection has `WAL` journaling, a busy timeout, and foreign key enforcement applied ... let existed = path.is_file(); match open_and_migrate(path, kind) { ... Err(StorageError::Corrupt { .. }) if existed => { ... remove_database_files(path)?; let conn = open_and_migrate(path, kind)?;",
+      "kind": "source",
+      "line_end": 102,
+      "line_start": 84,
+      "path": "src/storage/db.rs",
+      "plan_section": null,
+      "record_id": null,
+      "symbol": "open_or_recover"
+    }
+  ],
+  "id": "01MB32WEV3BPY0NXB5VDRZXZT6",
+  "kind": "fact",
+  "schema_version": 1,
+  "source_record_ids": [],
+  "source_review_id": "01MB32B4WX273H7497PJGV6AW2",
+  "state": "supported",
+  "subject": "open_or_recover recovery guard",
+  "supersedes": [],
+  "tags": [
+    "storage",
+    "sqlite",
+    "recovery"
+  ],
+  "text": "`open_or_recover` deletes and rebuilds a database only on `StorageError::Corrupt` and only when the path was an existing file before the open (`existed`), so a never-existing path is never removed; the returned connection is documented as having WAL, a busy timeout and foreign keys applied, and this is the only opener other subsystems may use."
+}

@@ -1,0 +1,27 @@
+{
+  "author": "mikaelj",
+  "category": "deferred_data_loss",
+  "created_at": "2026-12-30T09:04:19.793Z",
+  "finding_id": "01MB32TGTT2ENG0V8B4DCN8P2J",
+  "id": "01MB332XAHBBHKMFZQGJM9C3PW",
+  "impact_class": "data_loss",
+  "kind": "observation",
+  "languages": [],
+  "observation_type": "review_outcome",
+  "outcome": "accepted",
+  "paths": [],
+  "review_id": "01MB32B4WX273H7497PJGV6AW2",
+  "reviewer_id": "database",
+  "schema_version": 1,
+  "snapshot": {
+    "base_commit": "b5f24c472022b261d3d88595521966fcdf223cd7",
+    "base_tree": "e5d51c3bd3c7855cc008f81d205368e7ffd617dc",
+    "head_commit": null,
+    "head_tree": null,
+    "mode": "working"
+  },
+  "tags": [
+    "data_loss",
+    "deferred_data_loss"
+  ]
+}
