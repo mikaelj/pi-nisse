@@ -142,7 +142,12 @@ fn apply_pragmas(conn: &Connection, path: &Path) -> Result<(), StorageError> {
 /// `SQLITE_BUSY` immediately. Retry within the ordinary busy budget. On a
 /// database already in WAL mode the first attempt succeeds.
 fn enable_wal(conn: &Connection) -> rusqlite::Result<()> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(BUSY_TIMEOUT_MS);
+    enable_wal_within(conn, std::time::Duration::from_millis(BUSY_TIMEOUT_MS))
+}
+
+/// [`enable_wal`] with an explicit retry budget (the test seam).
+fn enable_wal_within(conn: &Connection, budget: std::time::Duration) -> rusqlite::Result<()> {
+    let deadline = std::time::Instant::now() + budget;
     loop {
         match conn.pragma_update(None, "journal_mode", "WAL") {
             Err(err)
@@ -891,30 +896,45 @@ mod tests {
     }
 
     #[test]
+    fn an_already_applied_migration_is_skipped_under_the_write_lock() {
+        // The deterministic core of concurrent_first_opens_migrate_once: a
+        // connection that read version 0 before another process applied
+        // the migrations (plain CREATE TABLE, not idempotent) applies
+        // nothing again once it holds the write lock.
+        let (_dir, path) = temp_path("migrate-skip", "cache.sqlite");
+        let _first = open_or_recover(&path, DbKind::Shared).unwrap();
+        let mut second = Connection::open(&path).unwrap();
+        for migration in DbKind::Shared.migrations() {
+            apply_migration(&mut second, &path, migration)
+                .expect("a migration another process applied is skipped, not repeated");
+        }
+        assert_eq!(
+            read_user_version(&second, &path).unwrap(),
+            supported_version(DbKind::Shared)
+        );
+    }
+
+    #[test]
     fn enable_wal_retries_when_the_switch_to_wal_does_not_wait() {
         // SQLite returns SQLITE_BUSY for the switch to WAL without running
-        // the busy handler (concurrent first opens of one new database), so
-        // the timeout `apply_pragmas` installs cannot be relied on. The
-        // immediate refusal is modelled here by connections without any
-        // busy handler (rusqlite installs a 5 s timeout by default) while
-        // another connection holds the database.
+        // the busy handler (concurrent first opens of one new database; the
+        // premise is shown by concurrent_first_opens_migrate_once), so the
+        // timeout `apply_pragmas` installs cannot be relied on. The immediate
+        // refusal is modelled here by connections without any busy handler
+        // (rusqlite installs a 5 s timeout by default) while another
+        // connection holds the database: this proves the retry loop carries
+        // such a refusal through, not that SQLite skips its handler.
         let (_dir, path) = temp_path("wal-retry", "cache.sqlite");
         let holder = Connection::open(&path).unwrap();
         holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
         let probe = Connection::open(&path).unwrap();
         probe.busy_timeout(std::time::Duration::ZERO).unwrap();
-        let started = std::time::Instant::now();
         let err = probe
             .pragma_update(None, "journal_mode", "WAL")
             .expect_err("the held database must refuse the switch");
         assert_eq!(
             err.sqlite_error_code(),
             Some(rusqlite::ErrorCode::DatabaseBusy)
-        );
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(100),
-            "nothing waited: {:?}",
-            started.elapsed()
         );
 
         // The holder lets go within the busy budget: `enable_wal` retries
@@ -940,5 +960,32 @@ mod tests {
 
         // On a database already in WAL mode the first attempt succeeds.
         enable_wal(&waiter).unwrap();
+    }
+
+    #[test]
+    fn enable_wal_gives_up_with_the_busy_error_after_its_budget() {
+        let (_dir, path) = temp_path("wal-give-up", "cache.sqlite");
+        let holder = Connection::open(&path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let waiter = Connection::open(&path).unwrap();
+        waiter.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let budget = std::time::Duration::from_millis(200);
+        let started = std::time::Instant::now();
+        let err = enable_wal_within(&waiter, budget)
+            .expect_err("a lock that is never released must exhaust the budget");
+        assert_eq!(
+            err.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
+        assert!(
+            started.elapsed() >= budget,
+            "the budget must elapse before giving up: {:?}",
+            started.elapsed()
+        );
+        holder.execute_batch("ROLLBACK").unwrap();
+        let mode: String = waiter
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(mode, "wal", "the switch never happened");
     }
 }

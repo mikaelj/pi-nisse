@@ -534,8 +534,19 @@ fn linked_worktree_record_tree_still_defers_and_survives_worktree_removal() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
     let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let review_id = result["review_id"].as_str().unwrap().to_string();
-    let finding_id = result["findings"][0]["id"].as_str().unwrap().to_string();
+    let review_id = result["review_id"]
+        .as_str()
+        .expect("review_id must be a string")
+        .to_string();
+    let findings = result["findings"].as_array().cloned().unwrap_or_default();
+    assert!(
+        !findings.is_empty(),
+        "the fake review must yield a finding; stdout:\n{stdout}"
+    );
+    let finding_id = findings[0]["id"]
+        .as_str()
+        .expect("finding id must be a string")
+        .to_string();
     assert!(!worktree.join(".nisse").exists());
 
     // Feedback in the worktree defers: the record tree is refused.
