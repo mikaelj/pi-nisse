@@ -310,3 +310,81 @@ fn doctor_reports_pending_legacy_migration() {
         "stdout:\n{stdout}"
     );
 }
+
+#[test]
+fn doctor_in_a_linked_worktree_asks_for_the_shared_cache_only() {
+    let dir = tempfile::Builder::new()
+        .prefix("doctor-wt")
+        .tempdir()
+        .unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    init_repo(&repo);
+    // One commit, so a linked worktree can check out HEAD.
+    std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+    for args in [vec!["add", "--all"], vec!["commit", "--quiet", "-m", "one"]] {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.email=t@t", "-c", "user.name=T"])
+            .args(args)
+            .current_dir(&repo)
+            .env("LC_ALL", "C")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git setup failed");
+    }
+    let worktree = dir.path().join("wt");
+    let status = std::process::Command::new("git")
+        .args(["worktree", "add", "--quiet", "--detach"])
+        .arg(&worktree)
+        .arg("HEAD")
+        .current_dir(&repo)
+        .env("LC_ALL", "C")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git worktree add failed");
+    let home = tempfile::TempDir::new().unwrap();
+    write_user_config(home.path(), VALID_CONFIG);
+
+    // Interactive doctor in the linked worktree: "no" for the record
+    // tree, "always" for the shared cache directory. The private cache
+    // directory inherits the latter and is never asked about.
+    let out = run_nisse_with_stdin(
+        &worktree,
+        &["doctor"],
+        home.path(),
+        &[
+            ("NISSE_ALLOW_DIR_CREATION", "\u{0}remove"),
+            ("NISSE_INTERACTIVE_CONSENT", "1"),
+        ],
+        b"n\na\n",
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert_eq!(
+        stderr.matches("Nisse wants to create").count(),
+        2,
+        "exactly two prompts\nstderr:\n{stderr}"
+    );
+    let missing: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("missing (not consented)"))
+        .collect();
+    assert_eq!(missing.len(), 1, "stdout:\n{stdout}");
+    assert!(
+        missing[0].contains(".nisse"),
+        "only the record tree is missing: {}",
+        missing[0]
+    );
+    assert_eq!(
+        stdout.matches("consented: ").count(),
+        2,
+        "shared and private cache directories are consented\nstdout:\n{stdout}"
+    );
+    // The remembered grant is the shared directory, never the private one.
+    let config = std::fs::read_to_string(home.path().join(".nisse").join("config.toml")).unwrap();
+    assert!(
+        !config.contains("worktrees"),
+        "the private directory must not be remembered:\n{config}"
+    );
+}

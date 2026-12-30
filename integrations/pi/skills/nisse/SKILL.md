@@ -140,6 +140,7 @@ Nisse asks the user before creating any persistent directory (the `.nisse/**` re
 
 - `nisse_review_plan` / `nisse_review_code` / `nisse_feedback` may fail with a typed `directory creation requires consent` error (on a fresh repository feedback fails closed like everything else);
 - once reviews have run (the local caches exist), refused feedback defers instead: the submission succeeds, `nisse records pending` lists the deferred observations, and they flush when consent is granted;
+- in a linked worktree (`git worktree add`, as parallel agents use) the caches inherit the existing cache consent while feedback is deferred; the deferred outcomes are flushed at the next `nisse_feedback` in the main checkout. This is the expected result, not an error to repair;
 - read-only commands (`nisse records pending`, `nisse records list`) never demand consent.
 
 When this happens, tell the user to run `nisse doctor` in a terminal once per repository (it prompts and can remember grants), or to add the path to `[directories] allow_paths` in `$HOME/.nisse/config.toml`, or to set `NISSE_ALLOW_DIR_CREATION=1`. Never change local consent configuration on the user's behalf.

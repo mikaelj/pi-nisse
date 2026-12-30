@@ -17,6 +17,13 @@
 //! 3. an interactive `[y]es / [a]lways / [n]o` prompt (3 invalid answers
 //!    are treated as "no", like the identity prompt).
 //!
+//! Linked worktrees: the private cache directory of a linked worktree
+//! (`$GIT_COMMON_DIR/worktrees/<id>/nisse`) inherits the consent of the
+//! repository's shared cache directory (`$GIT_COMMON_DIR/nisse`): it may
+//! be created when the shared directory already exists or is remembered.
+//! Both are regenerable caches inside the same Git directory. Record
+//! trees (`.nisse/**`) never inherit consent.
+//!
 //! Noninteractive runs never prompt and never block: creation is refused
 //! with a typed error, and record-creating operations defer to the local
 //! `pending_learning` cache when it already exists (the deferral store
@@ -34,6 +41,8 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::Duration;
+
+use crate::storage::paths::NISSE_STATE_DIR;
 
 /// The frozen prompt text (one line of a two-line prompt).
 pub const CONSENT_PROMPT: &str = "Allow? [y]es / [a]lways / [n]o";
@@ -241,7 +250,46 @@ pub fn consent_for(path: &Path) -> Consent {
     };
     let blanket = blanket_consent();
     let policy = POLICY.read().expect("consent policy lock poisoned");
-    decide(&canonical, &policy.allow_paths, blanket)
+    decide_inheriting(&canonical, &policy.allow_paths, blanket)
+}
+
+/// [`decide`], extended with the linked-worktree rule: a private cache
+/// directory inherits the consent of the shared cache directory.
+fn decide_inheriting(canonical: &Path, allow_paths: &[PathBuf], blanket: bool) -> Consent {
+    let own = decide(canonical, allow_paths, blanket);
+    if own == Consent::Allowed {
+        return own;
+    }
+    let Some(shared) = shared_cache_dir_of(canonical) else {
+        return own;
+    };
+    // `symlink_metadata`: a planted symlink is not a consented directory.
+    let exists = std::fs::symlink_metadata(&shared).is_ok_and(|metadata| metadata.is_dir());
+    if exists || decide(&shared, allow_paths, false) == Consent::Allowed {
+        return Consent::Allowed;
+    }
+    own
+}
+
+/// The shared cache directory (`$GIT_COMMON_DIR/nisse`) belonging to
+/// `canonical` when that path is the private cache directory of a linked
+/// worktree (`$GIT_COMMON_DIR/worktrees/<id>/nisse`); `None` otherwise.
+///
+/// Git records the common directory in `$GIT_DIR/commondir`. Its content
+/// is accepted only when it points back at the directory that contains
+/// this `worktrees/<id>`, so the file cannot borrow consent from another
+/// repository.
+fn shared_cache_dir_of(canonical: &Path) -> Option<PathBuf> {
+    if canonical.file_name()? != NISSE_STATE_DIR {
+        return None;
+    }
+    let git_dir = canonical.parent()?;
+    let recorded = std::fs::read_to_string(git_dir.join("commondir")).ok()?;
+    let common = canonical_path(&git_dir.join(recorded.trim_end()))?;
+    if git_dir.parent()? != common.join("worktrees") {
+        return None;
+    }
+    Some(common.join(NISSE_STATE_DIR))
 }
 
 /// The pure consent decision with explicit inputs (the test seam:
@@ -650,5 +698,131 @@ mod tests {
             "the fresh config documents the thinking-level vocabulary: {contents}"
         );
         assert!(contents.contains("# [model_profiles.standard]"));
+    }
+
+    /// The private cache directory of a linked worktree
+    /// (`<tmp>/.git/worktrees/agent-1/nisse`) whose Git directory records
+    /// `<tmp>/.git` as the common directory. Returns the canonical private
+    /// and shared cache paths.
+    fn linked_worktree(dir: &Path) -> (PathBuf, PathBuf) {
+        let git_dir = dir.join(".git").join("worktrees").join("agent-1");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::write(git_dir.join("commondir"), "../..\n").unwrap();
+        let private = canonical_path(&git_dir.join(NISSE_STATE_DIR)).unwrap();
+        let shared = canonical_path(&dir.join(".git").join(NISSE_STATE_DIR)).unwrap();
+        (private, shared)
+    }
+
+    #[test]
+    fn linked_worktree_cache_inherits_remembered_shared_consent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (private, shared) = linked_worktree(dir.path());
+        assert_eq!(
+            decide_inheriting(&private, std::slice::from_ref(&shared), false),
+            Consent::Allowed
+        );
+        // Nothing remembered and nothing existing: the refusal names the
+        // private path that was requested.
+        assert_eq!(
+            decide_inheriting(&private, &[], false),
+            Consent::Refused {
+                path: private.clone()
+            }
+        );
+    }
+
+    #[test]
+    fn linked_worktree_cache_inherits_an_existing_shared_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (private, shared) = linked_worktree(dir.path());
+        std::fs::create_dir_all(&shared).unwrap();
+        assert_eq!(decide_inheriting(&private, &[], false), Consent::Allowed);
+    }
+
+    #[test]
+    fn only_the_private_cache_directory_of_a_linked_worktree_inherits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (private, shared) = linked_worktree(dir.path());
+        // Both inheritance sources are available...
+        std::fs::create_dir_all(&shared).unwrap();
+        let remembered = vec![shared.clone()];
+        assert_eq!(
+            decide_inheriting(&private, &remembered, false),
+            Consent::Allowed
+        );
+        // ...but only the private cache directory itself inherits: not a
+        // sibling below the worktree's Git directory, not a subdirectory
+        // of the private cache, and no record tree.
+        let root = canonical_path(dir.path()).unwrap();
+        let worktree_git_dir = root.join(".git").join("worktrees").join("agent-1");
+        for other in [
+            worktree_git_dir.join("other"),
+            worktree_git_dir.join(NISSE_STATE_DIR).join("deeper"),
+            root.join(".nisse"),
+            root.join(".nisse").join("people").join(NISSE_STATE_DIR),
+        ] {
+            assert_ne!(
+                decide_inheriting(&other, &remembered, false),
+                Consent::Allowed,
+                "{} must not inherit",
+                other.display()
+            );
+        }
+    }
+
+    #[test]
+    fn a_commondir_pointing_at_another_repository_grants_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        // Repository A holds the linked worktree; its `commondir` names
+        // repository B, whose shared cache exists and is remembered.
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        std::fs::create_dir_all(&b).unwrap();
+        let b_git = canonical_path(&b).unwrap().join(".git");
+        let git_dir = a.join(".git").join("worktrees").join("agent-1");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::write(git_dir.join("commondir"), format!("{}\n", b_git.display())).unwrap();
+        std::fs::create_dir_all(b_git.join(NISSE_STATE_DIR)).unwrap();
+        let private = canonical_path(&git_dir.join(NISSE_STATE_DIR)).unwrap();
+        let remembered = vec![b_git.join(NISSE_STATE_DIR)];
+        assert_eq!(
+            decide_inheriting(&private, &remembered, false),
+            Consent::Refused {
+                path: private.clone()
+            }
+        );
+
+        // The same when a relative `commondir` escapes above the
+        // repository that contains the worktree: the recorded directory
+        // must be the one that holds this `worktrees/<id>`.
+        let c = dir.path().join("c");
+        let git_dir = c.join(".git").join("worktrees").join("agent-1");
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::write(git_dir.join("commondir"), "../../..\n").unwrap();
+        let escaped = canonical_path(&c).unwrap().join(NISSE_STATE_DIR);
+        std::fs::create_dir_all(&escaped).unwrap();
+        let private = canonical_path(&git_dir.join(NISSE_STATE_DIR)).unwrap();
+        assert_eq!(
+            decide_inheriting(&private, &[escaped], false),
+            Consent::Refused {
+                path: private.clone()
+            }
+        );
+    }
+
+    #[test]
+    #[cfg(unix)] // no symlink test on platforms without them
+    fn a_symlinked_shared_directory_grants_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (private, shared) = linked_worktree(dir.path());
+        let real = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &shared).unwrap();
+        assert_eq!(
+            decide_inheriting(&private, &[], false),
+            Consent::Refused {
+                path: private.clone()
+            }
+        );
     }
 }

@@ -172,13 +172,15 @@ fn directories_check(dirs: &DoctorDirs) -> DoctorCheck {
     if let Some(root) = &dirs.worktree_root {
         candidates.push(root.join(".nisse"));
     }
-    if let Some(git_dir) = &dirs.git_dir {
-        candidates.push(git_dir.join("nisse"));
-    }
+    // Shared before private: in a linked worktree the private cache
+    // directory inherits the answer given for the shared one.
     if let Some(common) = &dirs.git_common_dir {
-        let shared = common.join("nisse");
-        if !candidates.contains(&shared) {
-            candidates.push(shared);
+        candidates.push(common.join("nisse"));
+    }
+    if let Some(git_dir) = &dirs.git_dir {
+        let private = git_dir.join("nisse");
+        if !candidates.contains(&private) {
+            candidates.push(private);
         }
     }
     if let Some(config) = user_config_path()

@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{run_nisse_in_with_env, run_nisse_with_stdin, write_user_config};
+use super::{plain_canonical, run_nisse_in_with_env, run_nisse_with_stdin, write_user_config};
 use tempfile::TempDir;
 
 /// Opt out of the harness's default blanket consent.
@@ -73,6 +73,72 @@ fn git_dir(repo: &Path) -> PathBuf {
         .output()
         .unwrap();
     PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+}
+
+/// The canonical `$GIT_COMMON_DIR` of the checkout at `cwd` (`.git` of
+/// the main checkout; the same directory for every linked worktree).
+fn git_common_dir(cwd: &Path) -> PathBuf {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--git-common-dir"])
+        .current_dir(cwd)
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let printed = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+    let absolute = if printed.is_absolute() {
+        printed
+    } else {
+        cwd.join(printed)
+    };
+    plain_canonical(&absolute)
+}
+
+/// Add a detached linked worktree of `repo` at `path` (the worktrees of
+/// parallel agents carry no branch) and return its `$GIT_DIR`
+/// (`<common>/worktrees/<id>`).
+fn add_detached_worktree(repo: &Path, path: &Path) -> PathBuf {
+    let status = std::process::Command::new("git")
+        .args(["worktree", "add", "--quiet", "--detach"])
+        .arg(path)
+        .arg("HEAD")
+        .current_dir(repo)
+        .env("LC_ALL", "C")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git worktree add failed");
+    let git_dir = plain_canonical(&git_dir(path));
+    assert!(
+        git_dir.starts_with(git_common_dir(repo).join("worktrees")),
+        "the worktree's Git directory must live under <common>/worktrees: {}",
+        git_dir.display()
+    );
+    git_dir
+}
+
+/// A user config remembering exactly `paths` in `[directories] allow_paths`
+/// (canonical, forward-slashed so the TOML basic string is portable).
+fn config_with_allow_paths(paths: &[&Path]) -> String {
+    let entries: Vec<String> = paths
+        .iter()
+        .map(|path| format!("\"{}\"", plain_canonical_path(path).display()))
+        .collect();
+    format!(
+        "[contributor]\nid = \"alice\"\n\n[directories]\nallow_paths = [{}]\n",
+        entries.join(", ")
+    )
+}
+
+/// `path` in the form consent remembers it: canonical, without the
+/// Windows verbatim prefix, with forward slashes.
+fn plain_canonical_path(path: &Path) -> PathBuf {
+    let existing = if path.exists() {
+        plain_canonical(path)
+    } else {
+        plain_canonical(path.parent().expect("path has a parent"))
+            .join(path.file_name().expect("path has a name"))
+    };
+    PathBuf::from(existing.to_string_lossy().replace('\\', "/"))
 }
 
 #[test]
@@ -348,4 +414,181 @@ fn refused_config_dir_save_degrades_to_unsaved_identity() {
     );
     // The config directory was never created.
     assert!(!home.path().join(".nisse").exists());
+}
+
+/// A repository with one commit and a detached linked worktree at
+/// `<dir>/wt`, plus an isolated home with the contributor identity.
+fn worktree_fixture(label: &str) -> (TempDir, PathBuf, PathBuf, PathBuf, TempDir) {
+    let (dir, repo, home) = init_repo(label);
+    let worktree = dir.path().join("wt");
+    let wt_git_dir = add_detached_worktree(&repo, &worktree);
+    (dir, repo, worktree, wt_git_dir, home)
+}
+
+#[test]
+fn linked_worktree_inherits_remembered_shared_cache_consent() {
+    let (_dir, _repo, worktree, wt_git_dir, home) = worktree_fixture("consent-wt-remembered");
+    let common = git_common_dir(&worktree);
+    // Only the shared cache directory is remembered; no cache exists.
+    write_user_config(
+        home.path(),
+        &config_with_allow_paths(&[&common.join("nisse")]),
+    );
+    assert!(!common.join("nisse").exists());
+
+    let out = run_nisse_in_with_env(&worktree, &["query", "version"], home.path(), NO_CONSENT);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(
+        common.join("nisse").join("cache.sqlite").is_file(),
+        "the shared cache must exist"
+    );
+    assert!(
+        wt_git_dir.join("nisse").join("worktree.sqlite").is_file(),
+        "the private worktree cache must exist: {}",
+        wt_git_dir.display()
+    );
+    // The record tree inherits nothing and was not created.
+    assert!(!worktree.join(".nisse").exists());
+}
+
+#[test]
+fn linked_worktree_inherits_an_existing_shared_cache_directory() {
+    let (_dir, repo, worktree, wt_git_dir, home) = worktree_fixture("consent-wt-existing");
+    let common = git_common_dir(&repo);
+    // The shared cache was created earlier from the main checkout;
+    // nothing is remembered.
+    let out = run_nisse_in_with_env(&repo, &["query", "version"], home.path(), &[]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(common.join("nisse").is_dir());
+
+    let out = run_nisse_in_with_env(&worktree, &["query", "version"], home.path(), NO_CONSENT);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(
+        wt_git_dir.join("nisse").join("worktree.sqlite").is_file(),
+        "the private worktree cache must exist: {}",
+        wt_git_dir.display()
+    );
+    assert!(!worktree.join(".nisse").exists());
+}
+
+#[test]
+fn linked_worktree_without_shared_consent_fails_closed() {
+    let (_dir, _repo, worktree, wt_git_dir, home) = worktree_fixture("consent-wt-refused");
+    let common = git_common_dir(&worktree);
+    // Nothing is allowed and nothing exists.
+
+    let out = run_nisse_in_with_env(&worktree, &["query", "version"], home.path(), NO_CONSENT);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        !out.status.success(),
+        "query must fail closed\nstdout:\n{stdout}"
+    );
+    assert!(
+        stderr.contains("directory creation requires consent"),
+        "stderr: {stderr}"
+    );
+    assert!(stderr.contains("nisse doctor"), "stderr: {stderr}");
+    assert!(!common.join("nisse").exists(), "shared cache dir");
+    assert!(
+        !wt_git_dir.join("nisse").exists(),
+        "private cache dir must not exist: {}",
+        wt_git_dir.display()
+    );
+    assert!(!worktree.join(".nisse").exists());
+}
+
+#[test]
+fn linked_worktree_record_tree_still_defers_and_survives_worktree_removal() {
+    let (_dir, repo, worktree, _wt_git_dir, home) = worktree_fixture("consent-wt-defer");
+    let common = git_common_dir(&repo);
+    // Both cache directories are consented (the private one inherits);
+    // the worktree's record tree is not, while the main checkout's is.
+    write_user_config(
+        home.path(),
+        &config_with_allow_paths(&[
+            &common.join("nisse"),
+            &plain_canonical(&repo).join(".nisse"),
+        ]),
+    );
+    // Dirty the worktree so a code review has a real diff.
+    std::fs::write(
+        worktree.join("src").join("lib.rs"),
+        "pub fn version() -> u32 {\n    2\n}\n",
+    )
+    .unwrap();
+
+    let out = run_nisse_in_with_env(
+        &worktree,
+        &["review", "code", "--working", "--json"],
+        home.path(),
+        NO_CONSENT,
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let review_id = result["review_id"].as_str().unwrap().to_string();
+    let finding_id = result["findings"][0]["id"].as_str().unwrap().to_string();
+    assert!(!worktree.join(".nisse").exists());
+
+    // Feedback in the worktree defers: the record tree is refused.
+    let out = run_nisse_in_with_env(
+        &worktree,
+        &["feedback", &review_id, &finding_id, "--fixed"],
+        home.path(),
+        NO_CONSENT,
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(
+        stdout.contains("observations pending directory consent"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        !worktree.join(".nisse").exists(),
+        "the record tree must not be created"
+    );
+    assert!(
+        common
+            .join("nisse")
+            .join("deferred-observations.jsonl")
+            .is_file(),
+        "the deferral lives in the common Git directory"
+    );
+
+    // The agent finishes: the worktree is force-removed.
+    let status = std::process::Command::new("git")
+        .args(["worktree", "remove", "--force"])
+        .arg(&worktree)
+        .current_dir(&repo)
+        .env("LC_ALL", "C")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git worktree remove failed");
+    assert!(!worktree.exists());
+
+    // The same feedback in the main checkout flushes the deferral into
+    // the main checkout's record tree.
+    let out = run_nisse_in_with_env(
+        &repo,
+        &["feedback", &review_id, &finding_id, "--fixed"],
+        home.path(),
+        NO_CONSENT,
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(stdout.contains("already recorded"), "stdout: {stdout}");
+    assert!(
+        repo.join(".nisse").join("people").join("alice").exists(),
+        "the flushed observation must be in the main checkout's record tree"
+    );
 }

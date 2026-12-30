@@ -874,6 +874,9 @@ when the deferral store already exists (user-requested plan change).
 Directory consent is remembered per canonical path in user config
 (`[directories] allow_paths`); `NISSE_ALLOW_DIR_CREATION=1` grants
 blanket consent (CI, tests, or explicit local intent).
+The private cache directory of a linked worktree inherits the consent
+of the shared cache directory (user-requested plan change); record
+trees never inherit.
 
 
 ======================================================================

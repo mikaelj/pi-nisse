@@ -21,7 +21,7 @@ Locations are derived from Git directory semantics — never from a `.git`-relat
 | Shared cache | `$GIT_COMMON_DIR/nisse/cache.sqlite` | All worktrees of the repository |
 | Worktree cache | `$GIT_DIR/nisse/worktree.sqlite` | One worktree only |
 
-In a linked worktree, `$GIT_DIR` is `<main>/.git/worktrees/<name>` while `$GIT_COMMON_DIR` is `<main>/.git`, so every worktree shares one physical shared cache while keeping a private worktree database.
+In a linked worktree, `$GIT_DIR` is `<main>/.git/worktrees/<name>` while `$GIT_COMMON_DIR` is `<main>/.git`, so every worktree shares one physical shared cache while keeping a private worktree database. Consent to create the shared cache directory also covers the private cache directory of every linked worktree of the same repository.
 
 ## Tables
 

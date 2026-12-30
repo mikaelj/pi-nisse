@@ -28,7 +28,7 @@ Findings carry `id`, `severity` (blocker / high / medium / low / info), `claim`,
 
 ### First use (directory-creation consent)
 
-Nisse asks the user before creating any persistent directory (`.nisse/**`, the cache directories under `$GIT_DIR`, `$HOME/.nisse`). Noninteractive runs fail closed with a typed `directory creation requires consent` error, or defer feedback outcomes to `nisse records pending`. Remedy: have the user run `nisse doctor` once per repository, or add the path to `[directories] allow_paths` in `$HOME/.nisse/config.toml`, or set `NISSE_ALLOW_DIR_CREATION=1` (CI/tests). Never change local consent configuration on the user's behalf.
+Nisse asks the user before creating any persistent directory (`.nisse/**`, the cache directories under `$GIT_DIR`, `$HOME/.nisse`). Noninteractive runs fail closed with a typed `directory creation requires consent` error, or defer feedback outcomes to `nisse records pending`. Linked worktrees inherit the consent of the repository's shared cache directory; their record trees do not. Remedy: have the user run `nisse doctor` once per repository, or add the path to `[directories] allow_paths` in `$HOME/.nisse/config.toml`, or set `NISSE_ALLOW_DIR_CREATION=1` (CI/tests). Never change local consent configuration on the user's behalf.
 
 ### Config paths
 
